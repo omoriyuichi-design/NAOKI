@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>Untitled</title>
+    
+
+  </head>
+    
+  <body>
+  <!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>二人用将棋（持ち駒完全修正版）</title>
+<style>
+body { font-family: "Hiragino Mincho Pro", serif; text-align:center; background:#f2e4c6; }
+h1 { margin-top:10px; }
+#board { display:grid; grid-template-columns:repeat(9,70px); grid-template-rows:repeat(9,70px); gap:1px; margin:20px auto; background:#a67b42; border:6px solid #5a3d1a; }
+.cell { width:70px; height:70px; background:#deb887; display:flex; justify-content:center; align-items:center; position:relative; }
+.piece { width:58px; height:65px; background:#f9f3d2; border:1px solid #333; clip-path: polygon(50% 0%, 95% 20%, 95% 100%, 5% 100%, 5% 20%); display:flex; justify-content:center; align-items:center; font-size:22px; cursor:pointer; transition: transform 0.1s; text-align:center; }
+.piece:hover { transform: scale(1.1); }
+.sente { color:#000; transform: rotate(180deg); }
+.gote { color:#d00; transform: rotate(0deg); }
+.selected { outline:3px solid #00a; }
+#turn { margin-top:10px; font-size:1.2em; font-weight:bold; }
+#hands { display:flex; justify-content:space-around; width:600px; margin:auto; }
+.hand { border:2px solid #5a3d1a; background:#f9f3d2; padding:5px 10px; width:250px; min-height:50px; display:flex; flex-wrap:wrap; }
+.hand .piece { width:40px; height:45px; font-size:18px; margin:2px; }
+#message { font-size:1.3em; color:#b00; font-weight:bold; margin-top:10px; min-height:1.5em; }
+#controls { margin-top:15px; }
+button { font-size:1em; padding:5px 15px; margin:0 5px; border:2px solid #5a3d1a; background:#fff; cursor:pointer; }
+button:hover { background:#f0e0b0; }
+</style>
+</head>
+<body>
+<h1>二人用将棋（完全修正版）</h1>
+<div id="turn">先手の番です</div>
+<div id="hands">
+  <div id="gote-hand" class="hand">後手の持ち駒：</div>
+  <div id="sente-hand" class="hand">先手の持ち駒：</div>
+</div>
+<div id="board"></div>
+<div id="message"></div>
+<div id="controls">
+  <button id="resetBtn">リセット</button>
+  <button id="resignBtn">投了</button>
+</div>
+
+<script>
+const board=document.getElementById("board");
+const turnDisplay=document.getElementById("turn");
+const senteHand=document.getElementById("sente-hand");
+const goteHand=document.getElementById("gote-hand");
+const message=document.getElementById("message");
+
+let selectedPiece=null;
+let selectedFromHand=false;
+let turn="sente";
+let hands={sente:[], gote:[]};
+let uid=0;
+
+let boardState=[
+  ["L","N","S","G","K","G","S","N","L"],
+  ["","B","","","","","","R",""],
+  ["P","P","P","P","P","P","P","P","P"],
+  ["","","","","","","","",""],
+  ["","","","","","","","",""],
+  ["","","","","","","","",""],
+  ["p","p","p","p","p","p","p","p","p"],
+  ["","r","","","","","","b",""],
+  ["l","n","s","g","k","g","s","n","l"]
+];
+
+function pieceLabel(p){
+  const isPromoted=p.includes("+");
+  const base=p.replace("+","").toUpperCase();
+  if(isPromoted){
+    return {"P":"と","L":"成香","N":"成桂","S":"成銀","B":"馬","R":"龍"}[base];
+  }
+  return {"K":"王","R":"飛","B":"角","G":"金","S":"銀","N":"桂","L":"香","P":"歩"}[base]||"";
+}
+
+function renderBoard(){
+  board.innerHTML="";
+  for(let y=0;y<9;y++){
+    for(let x=0;x<9;x++){
+      const cell=document.createElement("div");
+      cell.classList.add("cell");
+      cell.dataset.x=x; cell.dataset.y=y;
+      const piece=boardState[y][x];
+      if(piece){
+        const div=document.createElement("div");
+        div.classList.add("piece");
+        const isSente=piece===piece.toLowerCase();
+        div.classList.add(isSente?"sente":"gote");
+        div.textContent=pieceLabel(piece);
+        div.dataset.type=piece;
+        div.dataset.x=x; div.dataset.y=y;
+        cell.appendChild(div);
+      }
+      board.appendChild(cell);
+    }
+  }
+  renderHands();
+}
+
+function renderHands(){
+  senteHand.innerHTML="先手の持ち駒：";
+  goteHand.innerHTML="後手の持ち駒：";
+  hands.sente.forEach(h=>{
+    const div=document.createElement("div");
+    div.classList.add("piece","sente");
+    div.textContent=pieceLabel(h.type);
+    div.dataset.id=h.id;
+    div.dataset.owner="sente";
+    div.dataset.type=h.type;
+    div.onclick=()=>{ if(turn==="sente"){ selectedPiece=div; selectedFromHand=true; }};
+    senteHand.appendChild(div);
+  });
+  hands.gote.forEach(h=>{
+    const div=document.createElement("div");
+    div.classList.add("piece","gote");
+    div.textContent=pieceLabel(h.type);
+    div.dataset.id=h.id;
+    div.dataset.owner="gote";
+    div.dataset.type=h.type;
+    div.onclick=()=>{ if(turn==="gote"){ selectedPiece=div; selectedFromHand=true; }};
+    goteHand.appendChild(div);
+  });
+}
+
+function getMoves(x,y,piece){
+  const moves=[];
+  const isSente=piece===piece.toLowerCase();
+  const dir=isSente?-1:1;
+  const isPromoted=piece.includes("+");
+  const base=piece.replace("+","").toLowerCase();
+  const add=(dx,dy,repeat=false)=>{
+    let nx=x+dx,ny=y+dy;
+    while(nx>=0&&nx<9&&ny>=0&&ny<9){
+      const target=boardState[ny][nx];
+      if(target && ((isSente && target===target.toLowerCase()) || (!isSente && target===target.toUpperCase()))) break;
+      moves.push([nx,ny]);
+      if(target) break;
+      if(!repeat) break;
+      nx+=dx;ny+=dy;
+    }
+  };
+  if(isPromoted){
+    if(["p","l","n","s"].includes(base)){
+      [[-1,dir],[0,dir],[1,dir],[-1,0],[1,0],[0,-dir]].forEach(([dx,dy])=>add(dx,dy));
+      return moves;
+    }else if(base==="b"){
+      [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([dx,dy])=>add(dx,dy,true));
+      [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy])=>add(dx,dy));
+      return moves;
+    }else if(base==="r"){
+      [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy])=>add(dx,dy,true));
+      [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([dx,dy])=>add(dx,dy));
+      return moves;
+    }
+  }
+  switch(base){
+    case "p": add(0,dir);break;
+    case "l": add(0,dir,true);break;
+    case "n": add(-1,2*dir);add(1,2*dir);break;
+    case "s": [[-1,dir],[0,dir],[1,dir],[-1,-dir],[1,-dir]].forEach(([dx,dy])=>add(dx,dy));break;
+    case "g":
+    case "k": [[-1,dir],[0,dir],[1,dir],[-1,0],[1,0],[0,-dir]].forEach(([dx,dy])=>add(dx,dy));break;
+    case "r": [[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy])=>add(dx,dy,true));break;
+    case "b": [[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([dx,dy])=>add(dx,dy,true));break;
+  }
+  return moves;
+}
+
+function canDrop(piece,x,y){
+  if(boardState[y][x]!=="") return false;
+  if(piece.toLowerCase()==="p"){
+    for(let yy=0;yy<9;yy++){
+      const p=boardState[yy][x];
+      if((turn==="sente"&&p==="p")||(turn==="gote"&&p==="P")){
+        message.textContent="二歩で反則負け！";
+        return "lose";
+      }
+    }
+  }
+  return true;
+}
+
+function checkKingInCheck(){
+  const enemyKing=turn==="sente"?"K":"k";
+  let kingPos=null;
+  for(let y=0;y<9;y++){
+    for(let x=0;x<9;x++){
+      if(boardState[y][x]===enemyKing) kingPos=[x,y];
+    }
+  }
+  if(!kingPos){
+    message.textContent=(turn==="sente"?"先手":"後手")+"の勝利！";
+    return true;
+  }
+  let inCheck=false;
+  for(let y=0;y<9;y++){
+    for(let x=0;x<9;x++){
+      const p=boardState[y][x];
+      if(!p) continue;
+      const isSentePiece=p===p.toLowerCase();
+      if((turn==="sente"&&isSentePiece)||(turn==="gote"&&!isSentePiece)){
+        const moves=getMoves(x,y,p);
+        if(moves.some(([mx,my])=>mx===kingPos[0]&&my===kingPos[1])) inCheck=true;
+      }
+    }
+  }
+  message.textContent=inCheck?"王手！":"";
+  return false;
+}
+
+board.addEventListener("click",e=>{
+  const target=e.target;
+  if(target.classList.contains("piece") && !selectedFromHand){
+    const piece=target.dataset.type;
+    const isSente=piece===piece.toLowerCase();
+    if((turn==="sente"&&!isSente)||(turn==="gote"&&isSente)) return;
+    if(selectedPiece) selectedPiece.classList.remove("selected");
+    selectedPiece=target;
+    selectedPiece.classList.add("selected");
+  } else if(target.classList.contains("cell") && selectedPiece){
+    const toX=parseInt(target.dataset.x);
+    const toY=parseInt(target.dataset.y);
+    if(selectedFromHand){
+      const pieceType=selectedPiece.dataset.type;
+      const id=selectedPiece.dataset.id;
+      const owner=selectedPiece.dataset.owner;
+      if(owner!==turn) return; // 相手の持ち駒は使えない
+      const dropCheck=canDrop(pieceType,toX,toY);
+      if(dropCheck==="lose"){
+        message.textContent=(turn==="sente"?"先手":"後手")+"の反則負け（二歩）";
+        return;
+      }
+      if(dropCheck){
+        const newPiece=(turn==="sente"?pieceType.toLowerCase():pieceType.toUpperCase());
+        boardState[toY][toX]=newPiece;
+        hands[turn]=hands[turn].filter(p=>p.id!==parseInt(id));
+      }
+      selectedFromHand=false;
+    } else {
+      const fromX=parseInt(selectedPiece.dataset.x);
+      const fromY=parseInt(selectedPiece.dataset.y);
+      const piece=boardState[fromY][fromX];
+      const moves=getMoves(fromX,fromY,piece);
+      if(!moves.some(([mx,my])=>mx===toX&&my===toY)) return;
+      const captured=boardState[toY][toX];
+      if(captured){
+        const addPiece=captured.replace("+","").toLowerCase();
+        hands[turn].push({id:++uid, type:addPiece});
+      }
+      boardState[fromY][fromX]="";
+      boardState[toY][toX]=piece;
+      const inEnemy=(turn==="sente"&&toY<3)||(turn==="gote"&&toY>5);
+      const canPromote=["p","l","n","s","b","r"].includes(piece.replace("+","").toLowerCase());
+      if(inEnemy&&canPromote&&!piece.includes("+")){
+        if(confirm("成りますか？")){
+          boardState[toY][toX]=piece.replace("+","")+"+";
+        }
+      }
+    }
+    selectedPiece=null;selectedFromHand=false;
+    if(!checkKingInCheck()){
+      turn=turn==="sente"?"gote":"sente";
+      turnDisplay.textContent=turn==="sente"?"先手の番です":"後手の番です";
+    }
+    renderBoard();
+  }
+});
+
+document.getElementById("resetBtn").onclick=()=>{if(confirm("対局をリセットしますか？")) location.reload();};
+document.getElementById("resignBtn").onclick=()=>{message.textContent=(turn==="sente"?"先手":"後手")+"の投了！";};
+
+renderBoard();
+</script>
+</body>
+</html>
+    
+  </body>
+  
+</html>
